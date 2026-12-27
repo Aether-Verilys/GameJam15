@@ -3,6 +3,9 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.AddressableAssets;
+using UnityEditor.AddressableAssets.Build;
+using UnityEditor.AddressableAssets.Settings;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
@@ -109,6 +112,12 @@ namespace GameJam.Editor
             }
             Directory.CreateDirectory(WebGLOutputDir);
 
+            // Build Addressables bundles first (if initialized) so remote bundles match this WebGL player build
+            if (!BuildAddressablesIfConfigured())
+            {
+                return false;
+            }
+
             var options = new BuildPlayerOptions
             {
                 scenes = scenes,
@@ -130,12 +139,69 @@ namespace GameJam.Editor
             double sizeMb = summary.totalSize / (1024.0 * 1024.0);
             Debug.Log($"[WebGLBuilder] 构建成功！输出目录: {Path.GetFullPath(WebGLOutputDir)} (总大小: {sizeMb:F2} MB，耗时: {summary.totalTime.TotalSeconds:F1}s)");
 
+            // Copy Addressables ServerData/WebGL into Builds/WebGL/ServerData/WebGL for relative-path hosting
+            CopyAddressablesServerData();
+
             if (createZip)
             {
                 CreateItchZip();
             }
 
             return true;
+        }
+
+        private static bool BuildAddressablesIfConfigured()
+        {
+            AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
+            if (settings == null)
+            {
+                return true;
+            }
+
+            Debug.Log("[WebGLBuilder] 正在构建 Addressables 分包...");
+            AddressableAssetSettings.BuildPlayerContent(out AddressablesPlayerBuildResult result);
+            if (!string.IsNullOrEmpty(result.Error))
+            {
+                Debug.LogError($"[WebGLBuilder] Addressables 构建失败: {result.Error}");
+                return false;
+            }
+
+            Debug.Log($"[WebGLBuilder] Addressables 分包构建成功 (耗时: {result.Duration:F1}s)");
+            return true;
+        }
+
+        private static void CopyAddressablesServerData()
+        {
+            string srcDir = Path.Combine("ServerData", "WebGL");
+            if (!Directory.Exists(srcDir))
+            {
+                return;
+            }
+
+            string dstDir = Path.Combine(WebGLOutputDir, "ServerData", "WebGL");
+            if (Directory.Exists(dstDir))
+            {
+                Directory.Delete(dstDir, recursive: true);
+            }
+
+            CopyDirectoryRecursive(srcDir, dstDir);
+            Debug.Log($"[WebGLBuilder] 已同步 Addressables 远端分包到: {Path.GetFullPath(dstDir)}");
+        }
+
+        private static void CopyDirectoryRecursive(string sourceDir, string destDir)
+        {
+            Directory.CreateDirectory(destDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string destFile = Path.Combine(destDir, Path.GetFileName(file));
+                File.Copy(file, destFile, overwrite: true);
+            }
+
+            foreach (string subDir in Directory.GetDirectories(sourceDir))
+            {
+                string destSubDir = Path.Combine(destDir, Path.GetFileName(subDir));
+                CopyDirectoryRecursive(subDir, destSubDir);
+            }
         }
 
         private static void CreateItchZip()

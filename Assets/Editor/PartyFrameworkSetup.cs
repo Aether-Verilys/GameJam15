@@ -85,6 +85,7 @@ namespace GameJam.Editor
             coreRoot.AddComponent<GameManager>();
             coreRoot.AddComponent<AudioManager>();
             coreRoot.AddComponent<SceneLoader>();
+            coreRoot.AddComponent<PartyAssetLoader>();
 
             // Create NetworkManager + UnityTransport (WebSocket enabled for WebGL)
             GameObject netRoot = new GameObject("NetworkManager");
